@@ -1,0 +1,18 @@
+# 追加到你现有 Koishi 的 koishi.yml（插件名与 Console 中显示一致）
+plugins:
+  adapter-douyin-dm:
+    endpoint: http://127.0.0.1:8788
+    # 二选一：tokenFile 更安全，避免把密钥粘进配置
+    tokenFile: D:/Tools/douyin-data/bridge-token
+    token: ''
+    selfId: ''            # 留空则自动使用桥返回的抖音账号 ID
+    pollTimeout: 20
+    allowedPeers: []      # 桥侧白名单已是硬边界，这里可再加一层
+    retryInterval: 2000
+    sendTimeout: 30
+    failureLimit: 5       # 连续失败 5 次后停止检测，修好桥后重启插件
+    logContent: true      # 控制台输出抖音聊天内容，前缀“来自抖音”
+    logContentLimit: 300
+    allowGroups: true      # 接入抖音群聊
+    groupAsDirect: true    # 群聊按 DIRECT 交给 HDSI（HDSI 不支持非 OneBot 群聊）
+    groupRequireMention: false  # true 时群聊只处理 @机器人

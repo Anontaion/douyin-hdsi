@@ -1,0 +1,27 @@
+# 运行时数据（含 token、cookie、消息库，绝不入库）
+douyin-data/
+*.log
+*.sqlite3
+*.db
+
+# 本地生成的运行环境 / 缓存
+runtime/
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+vendor/wheels/*.whl
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
