@@ -10,6 +10,11 @@
 抖音网页 ──Playwright──▶ 伴生桥(Python) ──HTTP+Token──▶ Koishi 适配器 ──session──▶ HDS Interlude
 ```
 
+## 下载
+
+- **一键部署包**：[Releases](https://github.com/Anontaion/douyin-hdsi/releases/latest) → `douyin-hdsi-deploy.zip`（含 Windows 内置 Python、离线依赖与引擎，解压即可部署）
+- **只要适配器**：同一页面的 `koishi-plugin-adapter-douyin-dm-0.1.6.tgz`，在 Koishi 里 `yarn add` 这个文件即可
+
 ## 特性
 
 - **私聊 / 群聊**：双向收发文本，群聊可伪装成 DIRECT 交给只处理私聊的 HDSI，也可由桥按人格回复。
