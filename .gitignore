@@ -1,3 +1,6 @@
+# 本机路径记录（由 setup.py 生成，含绝对路径）
+deploy/paths.json
+
 # 运行时数据（含 token、cookie、消息库，绝不入库）
 douyin-data/
 *.log

@@ -1,6 +1,6 @@
 {
   "name": "koishi-plugin-adapter-douyin-dm",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "抖音私信 Koishi 适配器（配合 douyin-hdsi 伴生桥使用）",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",

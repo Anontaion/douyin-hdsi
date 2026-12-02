@@ -47,6 +47,14 @@ export interface Config {
     groupAsDirect: boolean;
     /** 群聊是否只处理 @ 机器人 的消息。 */
     groupRequireMention: boolean;
+    /** 单条发送的最大字数；超过会按段落自动分条，0 表示不分条。 */
+    maxTextLength: number;
+    /** 桥状态（群聊是否由桥接管）的刷新间隔，毫秒。 */
+    statusInterval: number;
+    /** 把图片消息降级成 [图片] + 链接文本。 */
+    sendImageLinks: boolean;
+    /** 长文本分条之间的间隔，毫秒。 */
+    chunkDelay: number;
 }
 export declare const Config: Schema<Config>;
 declare class DouyinBot extends Bot<any, Config> {
@@ -67,7 +75,10 @@ declare class DouyinAdapter extends Adapter<any, DouyinBot> {
     private loopTask?;
     private readonly logger;
     constructor(ctx: any, config: Config);
+    /** 令牌文件被桥重新生成后（401），重新读取一次再重试。 */
+    reloadToken(): boolean;
     private request;
+    private requestOnce;
     private applyStatus;
     private bootstrap;
     start(): void;

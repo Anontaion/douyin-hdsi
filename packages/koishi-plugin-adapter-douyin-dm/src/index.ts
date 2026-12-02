@@ -51,6 +51,14 @@ export interface Config {
   groupAsDirect: boolean
   /** 群聊是否只处理 @ 机器人 的消息。 */
   groupRequireMention: boolean
+  /** 单条发送的最大字数；超过会按段落自动分条，0 表示不分条。 */
+  maxTextLength: number
+  /** 桥状态（群聊是否由桥接管）的刷新间隔，毫秒。 */
+  statusInterval: number
+  /** 把图片消息降级成 [图片] + 链接文本。 */
+  sendImageLinks: boolean
+  /** 长文本分条之间的间隔，毫秒。 */
+  chunkDelay: number
 }
 
 export const Config: Schema<Config> = Schema.object({
@@ -82,6 +90,14 @@ export const Config: Schema<Config> = Schema.object({
     .description('把群聊作为 DIRECT 会话交给 HDSI。HDSI 不支持非 OneBot 群聊，关闭后群消息只派发、不保证有回复。'),
   groupRequireMention: Schema.boolean().default(false)
     .description('群聊只处理 @机器人 的消息；默认 false 表示群内所有文本都进入叙事管线。'),
+  maxTextLength: Schema.natural().default(1500).min(0).max(1900)
+    .description('单条发送最大字数，超出按段落自动分条（抖音单条上限约 2000 字）。0 表示不分条。'),
+  statusInterval: Schema.natural().default(5000).min(1000).max(60000)
+    .description('刷新桥状态（群聊接管开关）的间隔，毫秒。'),
+  sendImageLinks: Schema.boolean().default(false)
+    .description('图片消息降级为“[图片] + 链接”文本；抖音私信暂不支持直接上传图片。'),
+  chunkDelay: Schema.natural().default(300).min(0).max(5000)
+    .description('长文本自动分条时每两条之间的间隔，毫秒；太短容易被判刷屏。'),
 })
 
 /** 桥返回的入站消息。 */
@@ -125,28 +141,71 @@ class BridgeError extends Error {
   }
 }
 
-function elementText(element: any, out: string[]): void {
+function elementText(element: any, out: string[], images: string[]): void {
   if (!element) return
   const type = String(element.type ?? '')
+  const attrs = element.attrs ?? {}
   if (type === 'text') {
-    out.push(String(element.attrs?.content ?? ''))
+    out.push(String(attrs.content ?? ''))
     return
   }
   if (type === 'br') {
     out.push('\n')
     return
   }
-  for (const child of element.children ?? []) elementText(child, out)
+  if (type === 'img' || type === 'image') {
+    const src = String(attrs.src ?? attrs.url ?? '')
+    if (src) images.push(src)
+    out.push('[图片]')
+    return
+  }
+  if (type === 'at') {
+    const name = String(attrs.name ?? attrs.id ?? '')
+    if (name) out.push('@' + name)
+    return
+  }
+  if (type === 'quote') {
+    out.push('[引用]')
+    return
+  }
+  if (type === 'face' || type === 'mface') {
+    out.push('[表情]')
+    return
+  }
+  for (const child of element.children ?? []) elementText(child, out, images)
 }
 
-/** 把 Koishi fragment 降级成抖音私信可发送的纯文本。图片/表情等元素直接忽略。 */
-function fragmentToText(content: Fragment): string {
+/** 把 Koishi fragment 降级成抖音私信可发送的纯文本，并收集图片链接。 */
+function fragmentToText(content: Fragment, imageLinks = false): string {
   const out: string[] = []
-  for (const element of h.normalize(content)) elementText(element, out)
+  const images: string[] = []
+  for (const element of h.normalize(content)) elementText(element, out, images)
+  if (imageLinks) {
+    for (const src of images) if (src.startsWith('http')) out.push(' ' + src)
+  }
   return out.join('')
     .replace(/\u200b/g, '')
     .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim()
+}
+
+/** 按段落/句号切分长文本，避免撞上抖音单条字数上限。 */
+function splitText(text: string, limit: number): string[] {
+  if (!limit || text.length <= limit) return [text]
+  const chunks: string[] = []
+  let rest = text.trim()
+  while (rest.length > limit) {
+    let cut = rest.lastIndexOf('\n', limit)
+    if (cut < limit * 0.4) cut = rest.lastIndexOf('。', limit)
+    if (cut < limit * 0.4) cut = rest.lastIndexOf('，', limit)
+    if (cut < limit * 0.4) cut = limit
+    const head = rest.slice(0, cut).trim()
+    if (head) chunks.push(head)
+    rest = rest.slice(cut).trim()
+  }
+  if (rest) chunks.push(rest)
+  return chunks
 }
 
 /** 用户文本按 XML 文本节点转义，避免 `1 < 2` 或 `<img src=...>` 被 h.parse 当成元素。 */
@@ -203,6 +262,9 @@ class DouyinBot extends Bot<any, Config> {
       }
       return (payload?.data ?? payload) as T
     } catch (error) {
+      if ((error as any)?.status === 401 && (this.adapter as any)?.reloadToken?.()) {
+        return await this.call<T>(path, init, timeoutMs)
+      }
       if ((error as Error)?.name === 'AbortError') {
         const timeout = Object.assign(new Error(`timeout after ${timeoutMs}ms`), { transportTimeout: true })
         throw timeout
@@ -214,38 +276,51 @@ class DouyinBot extends Bot<any, Config> {
   }
 
   async sendMessage(channelId: string, content: Fragment): Promise<string[]> {
-    const text = fragmentToText(content)
+    const text = fragmentToText(content, this.config.sendImageLinks)
     if (!text) {
-      this.logger?.warn?.('抖音私信：忽略空文本（引用/图片等元素暂不支持上行） channel=%s', channelId)
+      this.logger?.warn?.('抖音私信：忽略空消息（只有引用/表情等不可发送元素） channel=%s', channelId)
       return []
     }
     const peerKey = String(channelId ?? '').replace(/^(?:private|user|douyin|group):/i, '')
     if (!peerKey) throw new Error('抖音私信：缺少目标会话标识。')
 
-    let result: any
-    try {
-      result = await this.call<any>('/v1/send', {
-        method: 'POST',
-        body: JSON.stringify({ peerKey, text }),
-      })
-    } catch (error) {
-      if ((error as any)?.status === 409) {
-        // 桥判定为重复发送（同 job+文本已提交）：按已投递处理，避免 HDSI 反复补偿。
-        this.logger?.debug?.('抖音私信：桥返回重复发送，按已投递处理 peer=%s', peerKey)
-        return [`deduped:${peerKey}`]
+    const chunks = splitText(text, this.config.maxTextLength)
+    const ids: string[] = []
+    for (let index = 0; index < chunks.length; index += 1) {
+      const chunk = chunks[index]
+      let result: any
+      try {
+        result = await this.call<any>('/v1/send', {
+          method: 'POST',
+          body: JSON.stringify({ peerKey, text: chunk }),
+        })
+      } catch (error) {
+        if ((error as any)?.status === 409) {
+          // 桥判定为重复发送（同 job+文本已提交）：按已投递处理，避免 HDSI 反复补偿。
+          this.logger?.debug?.('抖音私信：桥返回重复发送，按已投递处理 peer=%s', peerKey)
+          ids.push(`deduped:${peerKey}`)
+          continue
+        }
+        throw error
       }
-      throw error
-    }
 
-    if (result?.state === 'unknown') {
-      const unknown = Object.assign(new Error('transport-timeout: douyin-send (结果未知，等待补偿重试)'), { transportTimeout: true })
-      throw unknown
+      if (result?.state === 'unknown') {
+        // 前面的分条已经发出，这里只能如实报“结果未知”，由 HDSI 补偿逻辑决定。
+        const unknown = Object.assign(new Error('transport-timeout: douyin-send (结果未知，等待补偿重试)'), { transportTimeout: true })
+        throw unknown
+      }
+      if (result?.state !== 'sent') {
+        throw new Error(`抖音私信发送未确认：${result?.state ?? 'unknown'}`)
+      }
+      ids.push(String(result?.receipt?.id ?? `sent:${Date.now()}:${index}`))
+      if (index + 1 < chunks.length && this.config.chunkDelay > 0) {
+        await new Promise(resolve => setTimeout(resolve, this.config.chunkDelay))
+      }
     }
-    if (result?.state !== 'sent') {
-      throw new Error(`抖音私信发送未确认：${result?.state ?? 'unknown'}`)
+    if (chunks.length > 1) {
+      this.logger?.debug?.('抖音私信：长文本已分 %d 条发送 peer=%s', chunks.length, peerKey)
     }
-    const id = result?.receipt?.id ?? `sent:${Date.now()}`
-    return [String(id)]
+    return ids
   }
 
   async sendPrivateMessage(userId: string, content: Fragment, guildId?: string, options?: any): Promise<string[]> {
@@ -280,7 +355,35 @@ class DouyinAdapter extends Adapter<any, DouyinBot> {
     }
   }
 
+  /** 令牌文件被桥重新生成后（401），重新读取一次再重试。 */
+  reloadToken(): boolean {
+    const file = String(this.config.tokenFile ?? '').trim()
+    if (!file) return false
+    try {
+      const next = readFileSync(resolve(file), 'utf8').trim()
+      if (!next || next === this.config.token) return false
+      this.config.token = next
+      ;(this.bot as any).config.token = next
+      this.logger.info('抖音私信：已从 tokenFile 重新读取令牌（桥可能重启过）。')
+      return true
+    } catch (error) {
+      this.logger.warn('重新读取 tokenFile 失败：%s', (error as Error)?.message ?? error)
+      return false
+    }
+  }
+
   private async request<T>(path: string, init: any = {}, timeoutMs = 60_000): Promise<T> {
+    try {
+      return await this.requestOnce<T>(path, init, timeoutMs)
+    } catch (error) {
+      if ((error as any)?.status === 401 && this.reloadToken()) {
+        return await this.requestOnce<T>(path, init, timeoutMs)
+      }
+      throw error
+    }
+  }
+
+  private async requestOnce<T>(path: string, init: any = {}, timeoutMs = 60_000): Promise<T> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
@@ -354,7 +457,7 @@ class DouyinAdapter extends Adapter<any, DouyinBot> {
         }
         // 群聊是否由桥按人格/剧本接管可能随时在设置页变化；定期刷新，但刷新失败
         // 不算适配器连续失败，避免桥的短抖动导致整个适配器停摆。
-        if (Date.now() - this.lastStatusAt > 5_000) {
+        if (Date.now() - this.lastStatusAt > this.config.statusInterval) {
           try {
             this.applyStatus(await this.request<BridgeStatus>('/v1/status', {}, 5_000))
           } catch (statusError) {
@@ -475,6 +578,10 @@ export function apply(ctx: Context, config: Config): void {
   if (!token) {
     ctx.logger('adapter-douyin-dm').warn('未配置抖音伴生桥令牌：请填写 token，或把 tokenFile 指向 bridge-token。')
     return
+  }
+  const endpoint = String(config.endpoint ?? '').trim()
+  if (!/^(?:http:\/\/)?(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?/.test(endpoint.replace(/^http:\/\//, 'http://'))) {
+    ctx.logger('adapter-douyin-dm').warn('伴生桥默认只监听回环地址；当前 endpoint=%s 可能连不上。', endpoint)
   }
   ctx.plugin(DouyinAdapter, { ...config, token })
 }

@@ -1,0 +1,42 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  bridge:
+    name: bridge tests (${{ matrix.os }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.10', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install bridge deps
+        run: python -m pip install --upgrade pip && python -m pip install -r bridge/requirements.txt
+      - name: Byte-compile
+        run: python -m compileall -q bridge deploy
+      - name: Unit tests
+        run: python -m unittest discover -s bridge/tests -p "test_*.py" -v
+
+  adapter:
+    name: adapter build (node 20)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/koishi-plugin-adapter-douyin-dm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: node test/e2e.cjs

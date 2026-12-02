@@ -1,5 +1,7 @@
 # douyin-hdsi
 
+[![test](https://github.com/Anontaion/douyin-hdsi/actions/workflows/test.yml/badge.svg)](https://github.com/Anontaion/douyin-hdsi/actions/workflows/test.yml)
+
 让 **HDS Interlude**（Koishi 叙事插件）接入**抖音私信 / 群聊**，附带刷视频、作品评论、AI 接管的可视化设置页。
 
 抖音网页端没有开放私信 API，本项目用 Playwright 驱动一个真实的抖音网页窗口，把私信/群聊消息转成 Koishi 会话，交给 HDSI 处理记忆、上下文和回复。
@@ -52,12 +54,21 @@ deploy\一键部署.bat
 ## 快速开始（macOS / Linux）
 
 ```bash
-git clone https://github.com/lxy005tt-collab/astrbot_plugin_douyin_dm.git ~/Tools/astrbot_plugin_douyin_dm
-bash deploy/setup_macos_linux.sh ~/Tools/astrbot_plugin_douyin_dm ~/Tools/douyin-data
-.venv/bin/python bridge/koishi_bridge.py --engine ~/Tools/astrbot_plugin_douyin_dm --data-dir ~/Tools/douyin-data --setup
+# 前置：Python 3.10+、Node.js 20+、ffmpeg
+git clone <仓库地址> ~/Tools/douyin-hdsi && cd ~/Tools/douyin-hdsi
+bash deploy/setup.sh
 ```
 
-首次扫码需要图形桌面；登录后可开无窗口模式。
+脚本会自动建 `.venv`、装依赖、下载并补丁引擎、找 Koishi 实例（`~/koishi`、`~/.koishi` 或 `--instance`）并用 yarn/npm 安装适配器，最后后台启动桥，日志在 `~/Tools/douyin-data/bridge.log`。
+
+```bash
+bash deploy/setup.sh --engine ~/Tools/astrbot_plugin_douyin_dm   # 指定引擎
+bash deploy/start_bridge.sh        # 单独启动
+bash deploy/diagnose.sh            # 环境体检
+```
+
+- 没有桌面（无 `DISPLAY`）会自动切无窗口运行；首次扫码建议在有桌面的机器上完成，之后可复制 `browser_profile` 复用登录态。
+- systemd 常驻示例见 [deploy/部署手册.md](./deploy/部署手册.md)。
 
 ## 适配器配置
 
@@ -119,6 +130,11 @@ python3 bridge/tests/cross_check/run_cross_check.py
 ```bash
 cd packages/koishi-plugin-adapter-douyin-dm && npm pack --pack-destination ../../release
 ```
+
+## 交流反馈
+
+- QQ：**2795960185**（问题反馈、部署协助；请附 `deploy/诊断.bat` 或 `deploy/diagnose.sh` 的输出）
+- Issues：<https://github.com/Anontaion/douyin-hdsi/issues>
 
 ## 注意与风险
 

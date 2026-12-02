@@ -26,6 +26,7 @@ import asyncio
 import hashlib
 import json
 import os
+import platform
 import re
 import secrets
 import sys
@@ -236,6 +237,11 @@ class BridgeCore:
             "lastOutbound": self.last_outbound or None,
             "groupAiEnabled": self._group_ai_enabled(),
             "inboxCalls": self.inbox_calls,
+            "platform": platform.system(),
+            "python": platform.python_version(),
+            "engineDir": getattr(self, "engine_dir", ""),
+            "dataDir": getattr(self, "data_dir", ""),
+            "port": getattr(self, "port", 0),
         }
 
     # ── 轮询 ────────────────────────────────────────────────────────────
@@ -1122,7 +1128,21 @@ pre{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:1
 .err{color:var(--danger);white-space:pre-wrap}
 .ok{color:var(--ok)}
 .status-text{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:13px;line-height:1.7}
-@media(max-width:640px){body{margin:12px auto;padding:0 12px}input{min-width:100%;width:100%}.peer-actions{margin-left:0;width:100%}}
+.tabs{position:sticky;top:0;z-index:6;display:flex;gap:6px;flex-wrap:wrap;padding:10px 2px;margin:-6px 0 10px;background:rgba(244,247,251,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.tabs a{padding:6px 11px;border-radius:999px;background:#fff;border:1px solid var(--line);font-size:13px;color:var(--ink);text-decoration:none}
+.tabs a:hover{border-color:#bfdbfe;background:#eff6ff}
+.card h2{margin:0;font-size:16px;display:flex;align-items:center;gap:8px}
+.card h2 .step{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;font-size:12px;font-weight:700}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px}
+.card-head .hint{font-size:12px;color:var(--muted)}
+.env-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px;margin-top:10px}
+.env-item{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.env-item .label{font-size:12px;color:var(--muted);margin-bottom:2px}
+.env-item .value{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;word-break:break-all}
+.env-item .value a{color:var(--brand)}
+.empty{color:var(--muted);font-size:13px;padding:8px 0}
+.peer-row .who{font-weight:600}
+@media(max-width:640px){body{margin:12px auto;padding:0 12px}input{min-width:100%;width:100%}.peer-actions{margin-left:0;width:100%}.tabs{position:static}}
 </style>
 </head>
 <body>
@@ -1132,6 +1152,12 @@ pre{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:1
 <div class="pills">__HERO_PILLS__</div>
 </div>
 __MESSAGE__
+<nav class="tabs">
+<a href="#connect">连接</a><a href="#binding">会话绑定</a><a href="#ai">AI 接管</a><a href="#browser">浏览器</a><a href="#activity">自动活动</a><a href="#diy">节奏</a><a href="#env">运行环境</a><a href="/setup/conversations?token=__TOKEN_QUERY__">浏览可绑定会话 →</a>
+</nav>
+<div class="card" id="connect">
+<h2><span class="step">1</span>连接抖音</h2>
+<div class="card-head"><span class="hint">先打开窗口扫码，回到目标私信/群聊后绑定，最后开始监听；窗口和本页都要保持打开。</span></div>
 <div class="row">
 <form method="post" action="/setup/control?token=__TOKEN_QUERY__&amp;action=open"><button class="primary">打开抖音窗口</button></form>
 <form method="post" action="/setup/control?token=__TOKEN_QUERY__&amp;action=bind"><button>绑定当前会话</button></form>
@@ -1140,6 +1166,8 @@ __MESSAGE__
 <form method="post" action="/setup/control?token=__TOKEN_QUERY__&amp;action=pause"><button>暂停</button></form>
 <form method="get" action="/setup"><input type="hidden" name="token" value="__TOKEN_RAW__"><button>刷新状态</button></form>
 <a href="/setup/conversations?token=__TOKEN_QUERY__"><button type="button">浏览可绑定会话</button></a>
+<a href="#binding"><button type="button">去会话绑定</button></a>
+</div>
 </div>
 <details class="card">
 <summary>高级自动化：刷视频 / 作品评论 / 嵌套回复</summary>
@@ -1163,32 +1191,37 @@ __MESSAGE__
 <p class="muted">会点目标评论下的“回复”再提交；抖音评论 DOM 变化时可能定位失败，失败不会乱发。</p>
 </div>
 </details>
-<div class="card">
-<strong>AI 自主接管（可选）</strong>
+<div class="card" id="ai">
+<h2><span class="step">3</span>AI 接管</h2>
 __AI_FORM__
 <p class="muted">自主接管只在勾选并保存后按间隔执行；默认关闭，不会和 HDSI 的普通回复抢同一轮。</p>
 </div>
-<div class="card">
-<strong>浏览器资源</strong>
+<div class="card" id="browser">
+<h2><span class="step">4</span>浏览器资源</h2>
 __BROWSER_FORM__
 <p class="muted">低内存模式会关闭 GPU/同步/扩展并限制渲染进程，窗口默认 960×720；改后重启桥生效。浏览器路径可填 Chromium 便携版等更小的程序，留空自动用 Edge/Chrome。</p>
 </div>
-<div class="card">
-<strong>已绑定会话</strong>
+<div class="card" id="binding">
+<h2><span class="step">2</span>已绑定会话</h2>
 __PEERS_HTML__
 <p class="muted">支持昵称、抖音号/会话 ID、群名称匹配；同名会话请填更完整的名称。</p>
 </div>
-<div class="card">
-<strong>自动刷视频 / 关注博主 / 分享</strong>
+<div class="card" id="activity">
+<h2><span class="step">5</span>自动刷视频 / 关注博主 / 分享</h2>
 __ACTIVITY_FORM__
 <p class="muted">AI 自动判断是否评论或分享；公开评论还需在上方“AI 自主接管”里打开“允许 AI 自主发表公开评论”。收到分享视频时可先读完整画面/转写。</p>
 </div>
-<div class="card">
-<strong>响应节奏 / 更多 DIY</strong>
+<div class="card" id="diy">
+<h2><span class="step">6</span>响应节奏 / 更多 DIY</h2>
 __DIY_FORM__
 <p class="muted">轮询间隔越短越及时，但会增加浏览器读取频率；建议 3～8 秒。其它开关在上面各卡片里按需勾选。</p>
 </div>
-<div class="card __STATUS_CLASS__"><strong>运行状态</strong><div class="status-text">__STATUS_TEXT__</div></div>
+<div class="card" id="env">
+<h2><span class="step">7</span>运行环境</h2>
+__ENV_GRID__
+<p class="muted">排查时把这个卡片的内容连同桥日志一起发给作者（QQ 2795960185）。</p>
+</div>
+<div class="card __STATUS_CLASS__"><h2>运行状态</h2><div class="status-text">__STATUS_TEXT__</div></div>
 <p class="muted">页面不会自动刷新；需要最新状态时点“刷新状态”。按钮通过本机 HTTP 接口执行，不依赖浏览器脚本。</p>
 </body>
 </html>
@@ -1295,6 +1328,21 @@ def render_setup(core: "BridgeCore", token: str, message: str = "", error: str =
         escape(str(cfg.get("autonomy_interval_minutes") or 30)) + '">'
         '<button>保存 AI 设置</button></form>'
     )
+    def env_item(label: str, value: str, link: str = "") -> str:
+        body = ('<a href="' + escape(link) + '">' + escape(value) + '</a>') if link else escape(value)
+        return '<div class="env-item"><div class="label">' + escape(label) + '</div><div class="value">' + body + '</div></div>'
+
+    setup_url = "/setup?token=" + quote(token, safe="")
+    env_grid = (
+        '<div class="env-grid">'
+        + env_item("系统", str(status.get("platform") or "") + " · Python " + str(status.get("python") or ""))
+        + env_item("端口", str(status.get("port") or ""))
+        + env_item("引擎目录", str(status.get("engineDir") or "未指定"))
+        + env_item("数据目录", str(status.get("dataDir") or ""))
+        + env_item("设置页", setup_url, setup_url)
+        + env_item("访问令牌", str(token))
+        + '</div>'
+    )
     diy_form = (
         '<form method="post" action="/setup/diy?token=' + escape(quote(token, safe="")) + '">'
         '<label>轮询间隔（秒）</label><input name="poll_seconds" type="number" min="1" max="30" value="' +
@@ -1373,6 +1421,7 @@ def render_setup(core: "BridgeCore", token: str, message: str = "", error: str =
             .replace("__PEERS_HTML__", peers_html)
             .replace("__BROWSER_FORM__", browser_form)
             .replace("__DIY_FORM__", diy_form)
+            .replace("__ENV_GRID__", env_grid)
             .replace("__MESSAGE__", banner)
             .replace("__HERO_PILLS__", hero_pills)
             .replace("__STATUS_CLASS__", status_class)
@@ -1808,6 +1857,23 @@ def create_app(core: BridgeCore, token: str):
     return app
 
 
+def _port_in_use(host: str, port: int) -> bool:
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.6)
+        try:
+            return probe.connect_ex((host, port)) == 0
+        except OSError:
+            return False
+
+
+def _safe_open(url: str) -> None:
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="抖音私信 → Koishi 伴生桥")
     parser.add_argument("--engine", default=os.environ.get("MIMI_DOUYIN_PATH", ""),
@@ -1839,6 +1905,14 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings(data_dir)
     if args.poll_seconds > 0:
         settings["poll_seconds"] = args.poll_seconds
+    # Linux 服务器/容器通常没有 DISPLAY：有窗口模式会直接启动失败，这里自动降级。
+    if os.name != "nt" and sys.platform != "darwin" and not os.environ.get("DISPLAY"):
+        if not bool(settings.get("browser_headless", False)):
+            try:
+                settings["browser_headless"] = True
+                print("未检测到图形界面（DISPLAY 为空），已切换为无窗口运行。", flush=True)
+            except Exception:
+                pass
     service = DouyinService(settings)
 
     if args.install_deps or args.diagnose:
@@ -1867,14 +1941,26 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(health, ensure_ascii=False, indent=2))
         return 0 if health.get("browser_ready") else 2
 
+    if _port_in_use(args.host, args.port):
+        print(f"端口 {args.port} 已被占用：可能已经有一个桥在运行。", flush=True)
+        print("  1) 直接用已运行的那个桥的设置页；或", flush=True)
+        print(f"  2) 换端口启动：--port {args.port + 1}", flush=True)
+        return 2
+
     token = load_or_create_token(data_dir, args.token)
     core = BridgeCore(service, settings)
+    core.engine_dir = str(Path(args.engine).expanduser().resolve()) if args.engine else ""
+    core.data_dir = str(data_dir)
+    core.port = args.port
     app = create_app(core, token)
 
     setup_url = f"http://127.0.0.1:{args.port}/setup?token={quote(token)}"
     if args.setup:
         print(f"设置页面：{setup_url}")
-        threading.Timer(1.2, lambda: webbrowser.open(setup_url)).start()
+        if os.name == "nt" or sys.platform == "darwin" or os.environ.get("DISPLAY"):
+            threading.Timer(1.2, lambda: _safe_open(setup_url)).start()
+        else:
+            print("当前环境没有图形界面，请手动在浏览器打开上面的设置页面。", flush=True)
 
     print("抖音私信伴生桥已启动")
     print(f"  地址：http://{args.host}:{args.port}")
